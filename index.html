@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NCR Investigator — IVD 부적합 원인 조사 툴</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { font-family: 'Noto Sans KR', sans-serif; }
+  :root { --primary: #1F4E8B; --accent: #2563EB; --light: #EEF3FA; }
+  .sidebar { width: 240px; min-height: 100vh; background: #1F4E8B; }
+  .sidebar-item { transition: all 0.15s; }
+  .sidebar-item:hover, .sidebar-item.active { background: rgba(255,255,255,0.15); border-left: 3px solid #93C5FD; }
+  .sidebar-item.active { font-weight: 600; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .stat-card { border-left: 4px solid #1F4E8B; }
+  .badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; }
+  .badge-registered { background: #DBEAFE; color: #1D4ED8; }
+  .badge-investigating { background: #FEF3C7; color: #D97706; }
+  .badge-gate { background: #FCE7F3; color: #BE185D; }
+  .badge-closed { background: #D1FAE5; color: #059669; }
+  .step-item { position: relative; }
+  .step-item::before { content: ''; position: absolute; left: 15px; top: 30px; bottom: -10px; width: 2px; background: #E5E7EB; }
+  .step-item:last-child::before { display: none; }
+  .step-circle { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; }
+  .step-done .step-circle { background: #1F4E8B; color: white; }
+  .step-active .step-circle { background: #2563EB; color: white; box-shadow: 0 0 0 4px #BFDBFE; }
+  .step-locked .step-circle { background: #E5E7EB; color: #9CA3AF; }
+  .fishbone-box { border: 1px solid #CBD5E1; border-radius: 8px; padding: 8px 12px; margin: 4px 0; background: white; font-size: 0.82rem; }
+  .fishbone-box:hover { border-color: #1F4E8B; background: #EEF3FA; cursor: pointer; }
+  .rca-tab { padding: 8px 16px; border-bottom: 2px solid transparent; cursor: pointer; font-size: 0.85rem; font-weight: 500; color: #6B7280; transition: all 0.15s; }
+  .rca-tab.active { border-bottom-color: #1F4E8B; color: #1F4E8B; font-weight: 700; }
+  .rca-tab:hover { color: #1F4E8B; }
+  .why-row { border-left: 3px solid #BFDBFE; padding: 8px 12px; margin: 6px 0; background: #F8FAFC; border-radius: 0 6px 6px 0; }
+  .why-row.root { border-left-color: #1F4E8B; background: #EEF3FA; }
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50; display: none; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .rpn-high { background: #FEE2E2; color: #DC2626; font-weight: 700; }
+  .rpn-mid { background: #FEF3C7; color: #D97706; font-weight: 700; }
+  .rpn-low { background: #D1FAE5; color: #059669; font-weight: 700; }
+  .progress-bar { height: 6px; border-radius: 3px; background: #E5E7EB; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #1F4E8B, #2563EB); border-radius: 3px; transition: width 0.5s; }
+  .dmaic-phase { border-top: 3px solid; padding: 8px 16px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .chart-container { position: relative; height: 240px; }
+</style>
+</head>
+<body class="bg-gray-50 flex">
+
+<!-- ═══════════════════════════════════════════════
+     SIDEBAR
+═══════════════════════════════════════════════ -->
+<aside class="sidebar flex-shrink-0 flex flex-col text-white">
+  <div class="px-5 py-5 border-b border-blue-800">
+    <div class="text-xs font-semibold text-blue-300 uppercase tracking-widest mb-1">IVD Quality</div>
+    <div class="text-lg font-bold">NCR Investigator</div>
+    <div class="text-xs text-blue-300 mt-0.5">v0.2 · LFA 제조</div>
+  </div>
+  <nav class="flex-1 py-4">
+    <div class="px-4 mb-2 text-xs font-semibold text-blue-300 uppercase tracking-wider">메인</div>
+    <div class="sidebar-item active px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('dashboard')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1" stroke-width="2"/></svg>
+      대시보드
+    </div>
+    <div class="sidebar-item px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('ncr-list')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+      NCR 목록
+    </div>
+    <div class="sidebar-item px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('ncr-new')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+      부적합 등록
+    </div>
+    <div class="px-4 mt-4 mb-2 text-xs font-semibold text-blue-300 uppercase tracking-wider">조사 도구</div>
+    <div class="sidebar-item px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('rca')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+      RCA 진행
+    </div>
+    <div class="sidebar-item px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('8d')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      8D 보고서
+    </div>
+    <div class="sidebar-item px-4 py-2.5 flex items-center gap-3 cursor-pointer text-sm" onclick="navigate('analytics')">
+      <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+      Pareto 분석
+    </div>
+  </nav>
+  <div class="px-4 py-4 border-t border-blue-800 text-xs text-blue-300">
+    <div class="flex items-center gap-2 mb-1">
+      <div class="w-6 h-6 rounded-full bg-blue-400 flex items-center justify-center text-white font-bold text-xs">김</div>
+      <div>
+        <div class="text-white text-xs font-medium">김QA담당</div>
+        <div class="text-blue-300 text-xs">QA 담당자</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ═══════════════════════════════════════════════
+     MAIN CONTENT
+═══════════════════════════════════════════════ -->
+<main class="flex-1 overflow-auto">
+
+<!-- ── DASHBOARD ── -->
+<div id="page-dashboard" class="page active p-6">
+  <div class="mb-6 flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">대시보드</h1>
+      <p class="text-sm text-gray-500 mt-0.5">2026년 5월 기준 · LFA 제조 품질 현황</p>
+    </div>
+    <button onclick="navigate('ncr-new')" class="bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-900 flex items-center gap-2">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+      부적합 등록
+    </button>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid grid-cols-4 gap-4 mb-6">
+    <div class="bg-white rounded-xl p-4 stat-card shadow-sm">
+      <div class="text-xs text-gray-500 font-medium mb-1">이번 달 NCR</div>
+      <div class="text-3xl font-bold text-gray-900">12</div>
+      <div class="text-xs text-red-500 mt-1">▲ 3 전월 대비</div>
+    </div>
+    <div class="bg-white rounded-xl p-4 stat-card shadow-sm" style="border-left-color:#F59E0B">
+      <div class="text-xs text-gray-500 font-medium mb-1">조사 진행 중</div>
+      <div class="text-3xl font-bold text-gray-900">5</div>
+      <div class="text-xs text-yellow-600 mt-1">평균 2.3일 경과</div>
+    </div>
+    <div class="bg-white rounded-xl p-4 stat-card shadow-sm" style="border-left-color:#10B981">
+      <div class="text-xs text-gray-500 font-medium mb-1">평균 처리일</div>
+      <div class="text-3xl font-bold text-gray-900">2.1<span class="text-base font-normal text-gray-400">일</span></div>
+      <div class="text-xs text-green-600 mt-1">▼ 목표 2일 달성</div>
+    </div>
+    <div class="bg-white rounded-xl p-4 stat-card shadow-sm" style="border-left-color:#8B5CF6">
+      <div class="text-xs text-gray-500 font-medium mb-1">Root Cause 미도달</div>
+      <div class="text-3xl font-bold text-gray-900">8<span class="text-base font-normal text-gray-400">%</span></div>
+      <div class="text-xs text-purple-600 mt-1">목표 10% 미만 ✓</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-3 gap-4 mb-6">
+    <!-- Pareto preview -->
+    <div class="col-span-2 bg-white rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-gray-900 text-sm">부적합 유형별 Pareto (5월)</h3>
+        <button onclick="navigate('analytics')" class="text-xs text-blue-700 hover:underline">전체 보기 →</button>
+      </div>
+      <div class="chart-container"><canvas id="paretoChart"></canvas></div>
+    </div>
+    <!-- Recent NCRs -->
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-gray-900 text-sm">최근 등록 NCR</h3>
+        <button onclick="navigate('ncr-list')" class="text-xs text-blue-700 hover:underline">전체 →</button>
+      </div>
+      <div class="space-y-3">
+        <div class="flex items-start gap-2 cursor-pointer" onclick="navigate('rca')">
+          <span class="badge badge-investigating mt-0.5">조사 중</span>
+          <div>
+            <div class="text-xs font-semibold text-gray-800">NCR-2026-0042</div>
+            <div class="text-xs text-gray-500">T-line 강도 이상 · L240501</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="badge badge-gate mt-0.5">Gate 대기</span>
+          <div>
+            <div class="text-xs font-semibold text-gray-800">NCR-2026-0041</div>
+            <div class="text-xs text-gray-500">C-line 소실 · L240498</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="badge badge-closed mt-0.5">완료</span>
+          <div>
+            <div class="text-xs font-semibold text-gray-800">NCR-2026-0040</div>
+            <div class="text-xs text-gray-500">외관 불량 · L240490</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="badge badge-registered mt-0.5">등록</span>
+          <div>
+            <div class="text-xs font-semibold text-gray-800">NCR-2026-0043</div>
+            <div class="text-xs text-gray-500">감도 이탈 · L240502</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DMAIC pipeline -->
+  <div class="bg-white rounded-xl shadow-sm p-5">
+    <h3 class="font-bold text-gray-900 text-sm mb-3">진행 중 DMAIC 현황</h3>
+    <div class="grid grid-cols-5 gap-2 text-center text-xs">
+      <div class="dmaic-phase rounded-t-lg" style="border-color:#3B82F6;color:#3B82F6">DEFINE<div class="text-2xl font-bold text-gray-900 mt-1">3</div><div class="text-gray-400">건</div></div>
+      <div class="dmaic-phase rounded-t-lg" style="border-color:#8B5CF6;color:#8B5CF6">MEASURE<div class="text-2xl font-bold text-gray-900 mt-1">1</div><div class="text-gray-400">건</div></div>
+      <div class="dmaic-phase rounded-t-lg" style="border-color:#F59E0B;color:#F59E0B">ANALYZE<div class="text-2xl font-bold text-gray-900 mt-1">2</div><div class="text-gray-400">건</div></div>
+      <div class="dmaic-phase rounded-t-lg" style="border-color:#10B981;color:#10B981">IMPROVE<div class="text-2xl font-bold text-gray-900 mt-1">1</div><div class="text-gray-400">건</div></div>
+      <div class="dmaic-phase rounded-t-lg" style="border-color:#6B7280;color:#6B7280">CONTROL<div class="text-2xl font-bold text-gray-900 mt-1">0</div><div class="text-gray-400">건</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── NCR LIST ── -->
+<div id="page-ncr-list" class="page p-6">
+  <div class="mb-6 flex items-center justify-between">
+    <h1 class="text-2xl font-bold text-gray-900">NCR 목록</h1>
+    <button onclick="navigate('ncr-new')" class="bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-900">+ 신규 등록</button>
+  </div>
+  <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+    <div class="flex items-center gap-3 p-4 border-b">
+      <input type="text" placeholder="NCR 번호, 제품명, Lot 검색..." class="flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <select class="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <option>전체 상태</option><option>등록</option><option>조사 중</option><option>Gate 대기</option><option>완료</option>
+      </select>
+      <select class="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <option>전체 유형</option><option>T-line 강도 이상</option><option>C-line 소실</option><option>외관 불량</option><option>감도 이탈</option>
+      </select>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-xs text-gray-600 font-semibold uppercase tracking-wide">
+        <tr>
+          <th class="px-4 py-3 text-left">NCR 번호</th>
+          <th class="px-4 py-3 text-left">제품 / Lot</th>
+          <th class="px-4 py-3 text-left">부적합 유형</th>
+          <th class="px-4 py-3 text-left">불량률</th>
+          <th class="px-4 py-3 text-left">DMAIC 단계</th>
+          <th class="px-4 py-3 text-left">상태</th>
+          <th class="px-4 py-3 text-left">담당자</th>
+          <th class="px-4 py-3 text-left">등록일</th>
+          <th class="px-4 py-3"></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        <tr class="hover:bg-gray-50 cursor-pointer" onclick="navigate('rca')">
+          <td class="px-4 py-3 font-semibold text-blue-700">NCR-2026-0042</td>
+          <td class="px-4 py-3"><div class="font-medium">LFA-COVID-001</div><div class="text-xs text-gray-500">L240501</div></td>
+          <td class="px-4 py-3"><span class="badge badge-investigating">T-line 강도 이상</span></td>
+          <td class="px-4 py-3"><span class="font-semibold text-red-600">4.6%</span> <span class="text-xs text-gray-400">(23/500)</span></td>
+          <td class="px-4 py-3"><div class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-yellow-400"></div><span class="text-xs font-medium">ANALYZE</span></div></td>
+          <td class="px-4 py-3"><span class="badge badge-investigating">조사 중</span></td>
+          <td class="px-4 py-3 text-xs">김QA</td>
+          <td class="px-4 py-3 text-xs text-gray-500">2026-05-08</td>
+          <td class="px-4 py-3"><button class="text-xs text-blue-700 hover:underline" onclick="navigate('rca')">조사 진행 →</button></td>
+        </tr>
+        <tr class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-semibold text-blue-700">NCR-2026-0041</td>
+          <td class="px-4 py-3"><div class="font-medium">LFA-COVID-001</div><div class="text-xs text-gray-500">L240498</div></td>
+          <td class="px-4 py-3"><span class="badge badge-registered">C-line 소실</span></td>
+          <td class="px-4 py-3"><span class="font-semibold text-orange-500">2.1%</span> <span class="text-xs text-gray-400">(11/520)</span></td>
+          <td class="px-4 py-3"><div class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-green-400"></div><span class="text-xs font-medium">IMPROVE</span></div></td>
+          <td class="px-4 py-3"><span class="badge badge-gate">Gate 대기</span></td>
+          <td class="px-4 py-3 text-xs">이QA</td>
+          <td class="px-4 py-3 text-xs text-gray-500">2026-05-05</td>
+          <td class="px-4 py-3"><button class="text-xs text-blue-700 hover:underline">보기 →</button></td>
+        </tr>
+        <tr class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-semibold text-blue-700">NCR-2026-0040</td>
+          <td class="px-4 py-3"><div class="font-medium">LFA-FLU-002</div><div class="text-xs text-gray-500">L240490</div></td>
+          <td class="px-4 py-3"><span class="badge badge-closed">외관 불량</span></td>
+          <td class="px-4 py-3"><span class="font-semibold text-gray-600">1.2%</span> <span class="text-xs text-gray-400">(6/480)</span></td>
+          <td class="px-4 py-3"><div class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-gray-400"></div><span class="text-xs font-medium">CONTROL</span></div></td>
+          <td class="px-4 py-3"><span class="badge badge-closed">완료</span></td>
+          <td class="px-4 py-3 text-xs">박QC</td>
+          <td class="px-4 py-3 text-xs text-gray-500">2026-04-28</td>
+          <td class="px-4 py-3"><button class="text-xs text-blue-700 hover:underline">보고서 →</button></td>
+        </tr>
+        <tr class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-semibold text-blue-700">NCR-2026-0043</td>
+          <td class="px-4 py-3"><div class="font-medium">LFA-COVID-001</div><div class="text-xs text-gray-500">L240502</div></td>
+          <td class="px-4 py-3"><span class="badge badge-registered">감도 이탈</span></td>
+          <td class="px-4 py-3"><span class="font-semibold text-red-600">8.3%</span> <span class="text-xs text-gray-400">(42/500)</span></td>
+          <td class="px-4 py-3"><div class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-blue-400"></div><span class="text-xs font-medium">DEFINE</span></div></td>
+          <td class="px-4 py-3"><span class="badge badge-registered">등록</span></td>
+          <td class="px-4 py-3 text-xs">김QA</td>
+          <td class="px-4 py-3 text-xs text-gray-500">2026-05-09</td>
+          <td class="px-4 py-3"><button class="text-xs text-blue-700 hover:underline">조사 시작 →</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── NCR NEW ── -->
+<div id="page-ncr-new" class="page p-6">
+  <div class="mb-6">
+    <button onclick="navigate('ncr-list')" class="text-sm text-blue-700 hover:underline flex items-center gap-1 mb-2">← 목록으로</button>
+    <h1 class="text-2xl font-bold text-gray-900">부적합 신규 등록</h1>
+  </div>
+  <!-- Stepper -->
+  <div class="flex items-center gap-2 mb-8">
+    <div class="flex items-center gap-2 text-xs font-semibold text-blue-700"><div class="w-7 h-7 rounded-full bg-blue-700 text-white flex items-center justify-center font-bold">1</div>기본 정보</div>
+    <div class="flex-1 h-px bg-gray-300"></div>
+    <div class="flex items-center gap-2 text-xs text-gray-400"><div class="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center font-bold">2</div>증상 기술</div>
+    <div class="flex-1 h-px bg-gray-300"></div>
+    <div class="flex items-center gap-2 text-xs text-gray-400"><div class="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center font-bold">3</div>사진 업로드</div>
+    <div class="flex-1 h-px bg-gray-300"></div>
+    <div class="flex items-center gap-2 text-xs text-gray-400"><div class="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center font-bold">4</div>담당자 지정</div>
+  </div>
+  <div class="bg-white rounded-xl shadow-sm p-6 max-w-2xl">
+    <h2 class="font-bold text-gray-900 mb-4">기본 정보 입력</h2>
+    <div class="space-y-4">
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">부적합 번호 (자동생성)</label>
+          <input type="text" value="NCR-2026-0044" disabled class="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">발생 단계 <span class="text-red-500">*</span></label>
+          <select class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option>원자재 입고</option><option>공정 중</option><option>완제품 검사</option><option>출하 후</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">제품명 <span class="text-red-500">*</span></label>
+          <select class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option>LFA-COVID-001</option><option>LFA-FLU-002</option><option>LFA-RSV-003</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">Lot No. <span class="text-red-500">*</span></label>
+          <input type="text" placeholder="L240503" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">부적합 유형 <span class="text-red-500">*</span></label>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500"><input type="radio" name="defect" class="text-blue-600">LFA-001 C-line 소실</label>
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500 border-blue-500 bg-blue-50"><input type="radio" name="defect" checked class="text-blue-600">LFA-002 T-line 강도 이상</label>
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500"><input type="radio" name="defect" class="text-blue-600">LFA-003 배경 노이즈</label>
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500"><input type="radio" name="defect" class="text-blue-600">LFA-005 감도 이탈</label>
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500"><input type="radio" name="defect" class="text-blue-600">LFA-007 외관 불량</label>
+          <label class="flex items-center gap-2 text-xs border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-500"><input type="radio" name="defect" class="text-blue-600">LFA-010 기타</label>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">불량 수량</label>
+          <input type="number" placeholder="23" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">검사 총 수량</label>
+          <input type="number" placeholder="500" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button onclick="navigate('ncr-list')" class="px-4 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">취소</button>
+        <button onclick="navigate('rca')" class="flex-1 bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-900">다음 단계 →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── RCA ── -->
+<div id="page-rca" class="page">
+  <div class="border-b bg-white px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+    <div class="flex items-center gap-3">
+      <button onclick="navigate('ncr-list')" class="text-gray-400 hover:text-gray-600">←</button>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-gray-900">NCR-2026-0042</span>
+          <span class="badge badge-investigating">조사 중</span>
+        </div>
+        <div class="text-xs text-gray-500">LFA-COVID-001 · Lot L240501 · T-line 강도 이상 (23/500ea, 4.6%)</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-3 text-xs text-gray-500">
+      <span>담당: 김QA</span>
+      <span>|</span>
+      <span>2026-05-08 등록</span>
+      <button onclick="navigate('8d')" class="ml-2 bg-blue-800 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">8D 보고서 보기</button>
+    </div>
+  </div>
+
+  <div class="flex h-full">
+    <!-- Left: Step Nav -->
+    <div class="w-52 flex-shrink-0 bg-white border-r p-4 min-h-screen">
+      <div class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">DMAIC 단계</div>
+      <div class="space-y-1">
+        <div class="step-item step-done flex items-center gap-2 p-2 rounded-lg cursor-pointer hover:bg-gray-50" onclick="showRcaTab('is-is-not')">
+          <div class="step-circle">✓</div>
+          <div>
+            <div class="text-xs font-semibold text-gray-700">Is / Is Not</div>
+            <div class="text-xs text-green-600">완료</div>
+          </div>
+        </div>
+        <div class="step-item step-done flex items-center gap-2 p-2 rounded-lg cursor-pointer hover:bg-gray-50" onclick="showRcaTab('fishbone')">
+          <div class="step-circle">✓</div>
+          <div>
+            <div class="text-xs font-semibold text-gray-700">Fishbone (6M)</div>
+            <div class="text-xs text-green-600">완료</div>
+          </div>
+        </div>
+        <div class="step-item step-done flex items-center gap-2 p-2 rounded-lg cursor-pointer hover:bg-gray-50" onclick="showRcaTab('ce-matrix')">
+          <div class="step-circle">✓</div>
+          <div>
+            <div class="text-xs font-semibold text-gray-700">C&E Matrix</div>
+            <div class="text-xs text-green-600">완료</div>
+          </div>
+        </div>
+        <div class="step-item step-active flex items-center gap-2 p-2 rounded-lg bg-blue-50 cursor-pointer" onclick="showRcaTab('5whys')">
+          <div class="step-circle">4</div>
+          <div>
+            <div class="text-xs font-semibold text-blue-700">5 Whys</div>
+            <div class="text-xs text-blue-500">진행 중</div>
+          </div>
+        </div>
+        <div class="step-item step-locked flex items-center gap-2 p-2 rounded-lg opacity-50 cursor-not-allowed" title="5 Whys 완료 후 활성화">
+          <div class="step-circle">🔒</div>
+          <div>
+            <div class="text-xs font-semibold text-gray-500">FMEA</div>
+            <div class="text-xs text-gray-400">잠금</div>
+          </div>
+        </div>
+        <div class="step-item step-locked flex items-center gap-2 p-2 rounded-lg opacity-50 cursor-not-allowed">
+          <div class="step-circle">🔒</div>
+          <div>
+            <div class="text-xs font-semibold text-gray-500">8D 보고서</div>
+            <div class="text-xs text-gray-400">잠금</div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-4 pt-4 border-t">
+        <div class="text-xs text-gray-500 mb-1">전체 진행률</div>
+        <div class="progress-bar"><div class="progress-fill" style="width:60%"></div></div>
+        <div class="text-xs text-right text-gray-500 mt-1">60%</div>
+      </div>
+    </div>
+
+    <!-- Right: Tab Content -->
+    <div class="flex-1 p-6 overflow-auto">
+      <!-- Tabs -->
+      <div class="flex border-b mb-5">
+        <div class="rca-tab" id="tab-is-is-not" onclick="showRcaTab('is-is-not')">Is / Is Not</div>
+        <div class="rca-tab" id="tab-fishbone" onclick="showRcaTab('fishbone')">Fishbone</div>
+        <div class="rca-tab" id="tab-ce-matrix" onclick="showRcaTab('ce-matrix')">C&E Matrix</div>
+        <div class="rca-tab active" id="tab-5whys" onclick="showRcaTab('5whys')">5 Whys</div>
+        <div class="rca-tab opacity-40 cursor-not-allowed" title="이전 단계 완료 후 활성화">FMEA 🔒</div>
+      </div>
+
+      <!-- Is/Is Not -->
+      <div id="rca-is-is-not" class="rca-panel hidden">
+        <h2 class="font-bold text-gray-900 mb-1">Is / Is Not 분석</h2>
+        <p class="text-xs text-gray-500 mb-4">문제의 경계를 명확히 정의하여 불필요한 조사 범위 제거</p>
+        <div class="overflow-hidden rounded-xl border">
+          <table class="w-full text-sm">
+            <thead class="bg-blue-800 text-white text-xs">
+              <tr><th class="px-4 py-2.5 text-left">구분</th><th class="px-4 py-2.5 text-left">IS (해당됨)</th><th class="px-4 py-2.5 text-left">IS NOT (해당 안 됨)</th><th class="px-4 py-2.5 text-left">단서</th></tr>
+            </thead>
+            <tbody class="divide-y text-xs">
+              <tr class="bg-white"><td class="px-4 py-2.5 font-semibold text-gray-700">What (무엇이)</td><td class="px-4 py-2.5">T-line 강도 이상</td><td class="px-4 py-2.5 text-gray-400">C-line 이상</td><td class="px-4 py-2.5 text-blue-700">T-line 특이적</td></tr>
+              <tr class="bg-gray-50"><td class="px-4 py-2.5 font-semibold text-gray-700">Where (어디서)</td><td class="px-4 py-2.5">3번 분주 라인</td><td class="px-4 py-2.5 text-gray-400">1, 2번 라인</td><td class="px-4 py-2.5 text-blue-700">특정 라인 집중</td></tr>
+              <tr class="bg-white"><td class="px-4 py-2.5 font-semibold text-gray-700">When (언제)</td><td class="px-4 py-2.5">5월 6일 오후 2~5시</td><td class="px-4 py-2.5 text-gray-400">그 이전/이후</td><td class="px-4 py-2.5 text-blue-700">시간대 집중</td></tr>
+              <tr class="bg-gray-50"><td class="px-4 py-2.5 font-semibold text-gray-700">Who (누가)</td><td class="px-4 py-2.5">작업자 A, B 시프트</td><td class="px-4 py-2.5 text-gray-400">야간 시프트</td><td class="px-4 py-2.5 text-blue-700">주간 시프트 한정</td></tr>
+              <tr class="bg-white"><td class="px-4 py-2.5 font-semibold text-gray-700">How many (얼마나)</td><td class="px-4 py-2.5">4.6% (23/500)</td><td class="px-4 py-2.5 text-gray-400">나머지 95.4%</td><td class="px-4 py-2.5 text-blue-700">산발적 발생</td></tr>
+              <tr class="bg-gray-50"><td class="px-4 py-2.5 font-semibold text-gray-700">Trend (추세)</td><td class="px-4 py-2.5">특정 Lot 집중</td><td class="px-4 py-2.5 text-gray-400">연속적 추세 아님</td><td class="px-4 py-2.5 text-blue-700">Lot 단위 이슈</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-3 p-3 bg-blue-50 rounded-lg text-xs">
+          <span class="font-semibold text-blue-800">🔍 변경점 분석:</span>
+          <span class="text-blue-700 ml-1">5월 6일 3번 라인에서 원자재 Lot 교체(Membrane L240501) 및 Dispenser 노즐 교체 이력 확인됨</span>
+        </div>
+      </div>
+
+      <!-- Fishbone -->
+      <div id="rca-fishbone" class="rca-panel hidden">
+        <h2 class="font-bold text-gray-900 mb-1">Fishbone Diagram (6M)</h2>
+        <p class="text-xs text-gray-500 mb-4">LFA 제조 특성에 맞는 카테고리별 잠재 원인 도출</p>
+        <div class="grid grid-cols-3 gap-4">
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-blue-500"></div><span class="font-bold text-sm text-blue-700">Man (작업자)</span></div>
+            <div class="fishbone-box">신규 작업자 배치 여부</div>
+            <div class="fishbone-box border-orange-400 bg-orange-50">⭐ SOP 미숙지 가능성</div>
+            <div class="fishbone-box">작업 순서 오류</div>
+          </div>
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-red-500"></div><span class="font-bold text-sm text-red-700">Machine (장비)</span></div>
+            <div class="fishbone-box border-red-400 bg-red-50">⭐⭐ Dispenser 노즐 교체</div>
+            <div class="fishbone-box">건조기 온도 편차</div>
+            <div class="fishbone-box">장비 PM 미실시</div>
+          </div>
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-purple-500"></div><span class="font-bold text-sm text-purple-700">Material (원자재)</span></div>
+            <div class="fishbone-box border-red-400 bg-red-50">⭐⭐ Membrane Lot 변경</div>
+            <div class="fishbone-box border-orange-400 bg-orange-50">⭐ Conjugate 활성 저하</div>
+            <div class="fishbone-box">보관 조건 이탈</div>
+          </div>
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-green-500"></div><span class="font-bold text-sm text-green-700">Method (방법/공정)</span></div>
+            <div class="fishbone-box border-orange-400 bg-orange-50">⭐ 분주량 설정값 오류</div>
+            <div class="fishbone-box">건조 온도 이탈</div>
+            <div class="fishbone-box">세척 절차 미준수</div>
+          </div>
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-yellow-500"></div><span class="font-bold text-sm text-yellow-700">Measurement (측정)</span></div>
+            <div class="fishbone-box">리더기 보정 미실시</div>
+            <div class="fishbone-box">육안 판정 기준 불명확</div>
+          </div>
+          <div class="border rounded-xl p-4 bg-white">
+            <div class="flex items-center gap-2 mb-3"><div class="w-3 h-3 rounded-full bg-gray-500"></div><span class="font-bold text-sm text-gray-700">Environment (환경)</span></div>
+            <div class="fishbone-box">상대습도 이탈</div>
+            <div class="fishbone-box">온도 급변</div>
+          </div>
+        </div>
+        <div class="mt-3 text-xs text-gray-500">⭐⭐ 최우선 · ⭐ 우선 조사 대상</div>
+      </div>
+
+      <!-- C&E Matrix -->
+      <div id="rca-ce-matrix" class="rca-panel hidden">
+        <h2 class="font-bold text-gray-900 mb-1">C&E Matrix</h2>
+        <p class="text-xs text-gray-500 mb-4">CTQ 기준 원인 가중 점수화 → 우선 조사 X 목록 도출</p>
+        <div class="overflow-hidden rounded-xl border">
+          <table class="w-full text-xs">
+            <thead class="bg-blue-800 text-white">
+              <tr>
+                <th class="px-3 py-2.5 text-left">잠재 원인 (X)</th>
+                <th class="px-3 py-2.5 text-center">T-line 강도<br><span class="font-normal opacity-80">가중 40</span></th>
+                <th class="px-3 py-2.5 text-center">LOD 감도<br><span class="font-normal opacity-80">가중 35</span></th>
+                <th class="px-3 py-2.5 text-center">배경 노이즈<br><span class="font-normal opacity-80">가중 25</span></th>
+                <th class="px-3 py-2.5 text-center font-bold">가중 합계</th>
+                <th class="px-3 py-2.5 text-center">우선순위</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y">
+              <tr class="bg-red-50 font-semibold"><td class="px-3 py-2">Membrane Lot 변경</td><td class="text-center px-3 py-2">9</td><td class="text-center px-3 py-2">9</td><td class="text-center px-3 py-2">9</td><td class="text-center px-3 py-2 font-bold text-red-700">810</td><td class="text-center px-3 py-2">★★★</td></tr>
+              <tr class="bg-red-50 font-semibold"><td class="px-3 py-2">Conjugate 분주량</td><td class="text-center px-3 py-2">9</td><td class="text-center px-3 py-2">9</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2 font-bold text-red-700">690</td><td class="text-center px-3 py-2">★★★</td></tr>
+              <tr class="bg-yellow-50"><td class="px-3 py-2">건조 온도 이탈</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2">1</td><td class="text-center px-3 py-2 font-semibold text-yellow-700">230</td><td class="text-center px-3 py-2">★★</td></tr>
+              <tr class="bg-white"><td class="px-3 py-2">습도 편차</td><td class="text-center px-3 py-2">1</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2">180</td><td class="text-center px-3 py-2">★</td></tr>
+              <tr class="bg-white"><td class="px-3 py-2">작업자 숙련도</td><td class="text-center px-3 py-2">3</td><td class="text-center px-3 py-2">1</td><td class="text-center px-3 py-2">1</td><td class="text-center px-3 py-2">170</td><td class="text-center px-3 py-2">★</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-3 p-3 bg-green-50 border border-green-200 rounded-lg text-xs">
+          <span class="font-bold text-green-800">✅ 다음 단계 연동:</span>
+          <span class="text-green-700 ml-1">상위 2개(Membrane Lot 변경, Conjugate 분주량)에 대해 5 Whys 병렬 분석 시작</span>
+        </div>
+      </div>
+
+      <!-- 5 Whys -->
+      <div id="rca-5whys" class="rca-panel">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="font-bold text-gray-900">5 Whys 분석</h2>
+            <p class="text-xs text-gray-500">C&E Matrix 상위 X별 병렬 근본 원인 탐색</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <button id="why-tab-1" class="px-3 py-1.5 bg-blue-800 text-white rounded-lg font-semibold" onclick="showWhyTab(1)">X1: Membrane Lot 변경</button>
+            <button id="why-tab-2" class="px-3 py-1.5 border border-blue-700 text-blue-700 rounded-lg" onclick="showWhyTab(2)">X2: Conjugate 분주량</button>
+          </div>
+        </div>
+        <div id="why-content-1">
+          <div class="why-row"><span class="text-xs font-bold text-gray-500 uppercase">현상</span><div class="mt-1 text-sm font-medium">T-line 강도가 기준치(0.85 OD) 미달 — 23/500ea (4.6%)</div><div class="text-xs text-gray-400 mt-1">📎 리더기 측정 데이터 첨부</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 1</span><div class="mt-1 text-xs text-gray-600">왜 T-line 강도가 기준치 미달인가?</div><div class="mt-1 text-sm font-medium text-gray-900">Membrane의 유체 이동 속도가 변화하여 항원-항체 반응 시간이 부족했다</div><div class="text-xs text-gray-400 mt-1">📎 Membrane 유속 측정 데이터</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 2</span><div class="mt-1 text-xs text-gray-600">왜 유체 이동 속도가 변화했는가?</div><div class="mt-1 text-sm font-medium text-gray-900">Membrane Lot이 L240488 → L240501로 변경되었고, 신Lot의 pore size 분포가 상이하다</div><div class="text-xs text-gray-400 mt-1">📎 Lot 변경 이력, COA 비교표</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 3</span><div class="mt-1 text-xs text-gray-600">왜 신Lot의 특성 차이가 사전에 검출되지 않았는가?</div><div class="mt-1 text-sm font-medium text-gray-900">수입검사 SOP에 Membrane 기능 검증(LFA 실성능 테스트)이 포함되어 있지 않다</div><div class="text-xs text-gray-400 mt-1">📎 수입검사 SOP v2.1 확인</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 4</span><div class="mt-1 text-xs text-gray-600">왜 기능 검증이 SOP에 없는가?</div><div class="mt-1 text-sm font-medium text-gray-900">Membrane을 Critical Material로 분류하지 않아 Change Control 대상에서 제외되었다</div><div class="text-xs text-gray-400 mt-1">📎 CMP(Critical Material 목록) 확인</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 5</span><div class="mt-1 text-xs text-gray-600">왜 Membrane이 Critical Material로 분류되지 않았는가?</div><div class="mt-1 text-sm font-medium text-gray-900">CMP 수립 시 감도/특이도에 직접 영향을 미치는 원자재 분류 기준이 정립되어 있지 않았다</div></div>
+          <div class="why-row root"><span class="text-xs font-bold text-blue-800 uppercase">🎯 Root Cause</span><div class="mt-1 text-sm font-bold text-blue-900">Critical Material 분류 기준 부재 및 Membrane 수입검사 SOP의 기능 검증 항목 누락</div><div class="mt-1 px-2 py-1 bg-blue-100 rounded text-xs text-blue-700 inline-block">시스템 수준 원인 ✓ — SOP/절차 기반</div></div>
+          <div class="mt-4 flex gap-3">
+            <button onclick="alert('FMEA 단계가 활성화됩니다! (5 Whys 완료 확인됨)')" class="flex-1 bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-900">FMEA 단계로 이동 →</button>
+          </div>
+        </div>
+        <div id="why-content-2" class="hidden">
+          <div class="why-row"><span class="text-xs font-bold text-gray-500 uppercase">현상</span><div class="mt-1 text-sm font-medium">T-line 강도 이상 — Conjugate 분주량 부족 의심</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 1</span><div class="mt-1 text-xs text-gray-600">왜 분주량이 부족했는가?</div><div class="mt-1 text-sm font-medium text-gray-900">Dispenser 노즐 교체 후 유량 재검증이 수행되지 않았다</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 2</span><div class="mt-1 text-xs text-gray-600">왜 유량 재검증을 하지 않았는가?</div><div class="mt-1 text-sm font-medium text-gray-900">Dispenser 노즐 교체 시 유량 검증 절차가 SOP에 명시되어 있지 않다</div></div>
+          <div class="why-row"><span class="text-xs font-bold text-blue-500 uppercase">Why 3~5</span><div class="mt-1 text-sm text-gray-500 italic">— 추가 분석 진행 중 —</div></div>
+          <div class="mt-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-xs text-yellow-800">
+            ⚠️ 아직 Root Cause 미도달 — Why 3 이상 계속 필요
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 8D REPORT ── -->
+<div id="page-8d" class="page p-6">
+  <div class="mb-6 flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">8D 보고서</h1>
+      <div class="text-sm text-gray-500 mt-0.5">NCR-2026-0042 · LFA-COVID-001 · L240501 · 자동 생성 초안</div>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="alert('PDF Export 기능 (구현 예정)')" class="border border-gray-300 text-gray-600 px-4 py-2 rounded-lg text-sm font-semibold hover:bg-gray-50 flex items-center gap-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        PDF Export
+      </button>
+      <button onclick="alert('전자 서명 요청 전송 (구현 예정)')" class="bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-900">서명 요청</button>
+    </div>
+  </div>
+  <div class="space-y-4 max-w-3xl">
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div class="bg-blue-800 text-white px-5 py-3 flex items-center gap-3"><span class="text-xl font-black">D1</span><span class="font-semibold">팀 구성</span><span class="text-blue-300 text-xs ml-auto">자동 입력</span></div>
+      <div class="p-5 text-sm grid grid-cols-2 gap-3">
+        <div><span class="font-semibold text-gray-600">팀장:</span> 김QA (QA 담당자)</div>
+        <div><span class="font-semibold text-gray-600">팀원:</span> 이공정 (공정 엔지니어)</div>
+        <div><span class="font-semibold text-gray-600">팀원:</span> 박QC (QC 검사원)</div>
+        <div><span class="font-semibold text-gray-600">검토자:</span> 최품질 (품질 관리자)</div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div class="bg-blue-700 text-white px-5 py-3 flex items-center gap-3"><span class="text-xl font-black">D2</span><span class="font-semibold">문제 기술</span><span class="text-blue-300 text-xs ml-auto">Is/Is Not 자동 연동</span></div>
+      <div class="p-5 text-sm text-gray-700">LFA-COVID-001 Lot L240501에서 T-line 강도 이상이 500ea 중 23ea(4.6%)에서 발생하였다. 3번 분주 라인, 5월 6일 오후 2~5시 생산 분에 집중되었으며, C-line 이상은 동반되지 않았다. 변경점: 당일 Membrane Lot 교체(L240488→L240501) 및 Dispenser 노즐 교체 이력이 확인되었다.</div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div class="bg-blue-600 text-white px-5 py-3 flex items-center gap-3"><span class="text-xl font-black">D3</span><span class="font-semibold">즉각 봉쇄 조치</span><span class="text-blue-300 text-xs ml-auto">수동 입력</span></div>
+      <div class="p-5 text-sm text-gray-700">① Lot L240501 전량 격리 조치 (출하 보류)<br>② 해당 Membrane Lot 사용 중단 및 격리<br>③ 3번 라인 Dispenser 노즐 검점 및 유량 재측정<br>④ 인접 Lot (L240499, L240500) 재검사 실시</div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div class="bg-blue-500 text-white px-5 py-3 flex items-center gap-3"><span class="text-xl font-black">D4</span><span class="font-semibold">근본 원인</span><span class="text-blue-300 text-xs ml-auto">5 Whys 자동 연동</span></div>
+      <div class="p-5 text-sm text-gray-700 space-y-2">
+        <div><span class="font-semibold">RC-1:</span> Critical Material 분류 기준 부재로 Membrane이 Change Control 대상에서 제외, Lot 변경 시 기능 검증이 수행되지 않음</div>
+        <div><span class="font-semibold">RC-2:</span> Dispenser 노즐 교체 시 유량 재검증 절차가 SOP에 정의되어 있지 않음 (분석 진행 중)</div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden border-l-4 border-yellow-400">
+      <div class="bg-gray-100 text-gray-600 px-5 py-3 flex items-center gap-3"><span class="text-xl font-black opacity-40">D5</span><span class="font-semibold text-gray-400">영구 시정 조치 선택</span><span class="text-xs ml-auto text-yellow-600">⚠️ FMEA 완료 후 자동 생성</span></div>
+      <div class="p-4 text-sm text-gray-400 italic">FMEA RPN 산출 완료 후 자동으로 CAPA 제안이 생성됩니다.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── ANALYTICS ── -->
+<div id="page-analytics" class="page p-6">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-gray-900">Pareto 분석 대시보드</h1>
+    <p class="text-sm text-gray-500 mt-0.5">반복 발생 원인 시각화 · 트렌드 분석</p>
+  </div>
+  <div class="grid grid-cols-2 gap-4 mb-4">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <h3 class="font-bold text-gray-900 text-sm mb-3">부적합 유형별 Pareto (2026 YTD)</h3>
+      <div class="chart-container"><canvas id="paretoChartFull"></canvas></div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <h3 class="font-bold text-gray-900 text-sm mb-3">6M 원인 카테고리별 발생 빈도</h3>
+      <div class="chart-container"><canvas id="categoryChart"></canvas></div>
+    </div>
+  </div>
+  <div class="grid grid-cols-2 gap-4">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <h3 class="font-bold text-gray-900 text-sm mb-3">월별 부적합률 트렌드</h3>
+      <div class="chart-container"><canvas id="trendChart"></canvas></div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <h3 class="font-bold text-gray-900 text-sm mb-3">RPN 추이 (위험도 감소 확인)</h3>
+      <div class="chart-container"><canvas id="rpnChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<!-- ── MODAL ── -->
+<div id="modal" class="modal-overlay">
+  <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4">
+    <h3 class="font-bold text-gray-900 mb-3">🔒 단계 잠금</h3>
+    <p class="text-sm text-gray-600">이전 단계를 완료해야 다음 단계로 진행할 수 있습니다.</p>
+    <button onclick="document.getElementById('modal').classList.remove('open')" class="mt-4 w-full bg-blue-800 text-white py-2 rounded-lg text-sm font-semibold">확인</button>
+  </div>
+</div>
+
+<script>
+// ── Navigation ────────────────────────────────────────────────────────────────
+function navigate(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.sidebar-item').forEach(s => s.classList.remove('active'));
+  const el = document.getElementById('page-' + page);
+  if (el) el.classList.add('active');
+  const map = { 'dashboard': 0, 'ncr-list': 1, 'ncr-new': 2, 'rca': 3, '8d': 4, 'analytics': 5 };
+  const items = document.querySelectorAll('.sidebar-item');
+  if (map[page] !== undefined && items[map[page]]) items[map[page]].classList.add('active');
+  if (page === 'analytics') setTimeout(initAnalyticsCharts, 100);
+  if (page === 'rca') showRcaTab('5whys');
+}
+
+// ── RCA Tabs ──────────────────────────────────────────────────────────────────
+function showRcaTab(tab) {
+  document.querySelectorAll('.rca-panel').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('.rca-tab').forEach(t => t.classList.remove('active'));
+  const panel = document.getElementById('rca-' + tab);
+  const tabEl = document.getElementById('tab-' + tab);
+  if (panel) panel.classList.remove('hidden');
+  if (tabEl) tabEl.classList.add('active');
+}
+
+function showWhyTab(n) {
+  document.getElementById('why-content-1').classList.toggle('hidden', n !== 1);
+  document.getElementById('why-content-2').classList.toggle('hidden', n !== 2);
+  document.getElementById('why-tab-1').className = n === 1
+    ? 'px-3 py-1.5 bg-blue-800 text-white rounded-lg text-xs font-semibold'
+    : 'px-3 py-1.5 border border-blue-700 text-blue-700 rounded-lg text-xs';
+  document.getElementById('why-tab-2').className = n === 2
+    ? 'px-3 py-1.5 bg-blue-800 text-white rounded-lg text-xs font-semibold'
+    : 'px-3 py-1.5 border border-blue-700 text-blue-700 rounded-lg text-xs';
+}
+
+// ── Dashboard Chart ───────────────────────────────────────────────────────────
+function initDashboardChart() {
+  const ctx = document.getElementById('paretoChart');
+  if (!ctx) return;
+  const labels = ['T-line 강도이상', 'C-line 소실', '감도 이탈', '외관 불량', '배경 노이즈', '기타'];
+  const counts = [18, 12, 9, 7, 4, 2];
+  const total = counts.reduce((a, b) => a + b, 0);
+  let cum = 0;
+  const cumPct = counts.map(v => { cum += v; return Math.round(cum / total * 100); });
+  new Chart(ctx, {
+    data: {
+      labels,
+      datasets: [
+        { type: 'bar', label: '건수', data: counts, backgroundColor: '#1F4E8B', yAxisID: 'y' },
+        { type: 'line', label: '누적 %', data: cumPct, borderColor: '#F59E0B', borderWidth: 2, pointBackgroundColor: '#F59E0B', yAxisID: 'y1', tension: 0.3 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#F3F4F6' }, ticks: { font: { size: 10 } } },
+        y1: { position: 'right', min: 0, max: 100, grid: { display: false }, ticks: { callback: v => v + '%', font: { size: 10 } } },
+        x: { ticks: { font: { size: 9 } } }
+      }
+    }
+  });
+}
+
+function initAnalyticsCharts() {
+  // Full Pareto
+  const c1 = document.getElementById('paretoChartFull');
+  if (c1 && !c1._chart) {
+    const labels = ['T-line 강도이상', 'C-line 소실', '감도 이탈', '외관 불량', '배경 노이즈', '기타'];
+    const counts = [42, 28, 21, 17, 9, 5];
+    const total = counts.reduce((a,b)=>a+b,0);
+    let cum=0; const cumPct = counts.map(v=>{cum+=v; return Math.round(cum/total*100);});
+    c1._chart = new Chart(c1, { data: { labels, datasets: [
+      { type:'bar', label:'건수', data:counts, backgroundColor:'#1F4E8B', yAxisID:'y' },
+      { type:'line', label:'누적 %', data:cumPct, borderColor:'#F59E0B', borderWidth:2, pointBackgroundColor:'#F59E0B', yAxisID:'y1', tension:0.3 }
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{beginAtZero:true,grid:{color:'#F3F4F6'},ticks:{font:{size:10}}}, y1:{position:'right',min:0,max:100,grid:{display:false},ticks:{callback:v=>v+'%',font:{size:10}}}, x:{ticks:{font:{size:9}}} } }});
+  }
+  // Category
+  const c2 = document.getElementById('categoryChart');
+  if (c2 && !c2._chart) {
+    c2._chart = new Chart(c2, { type:'doughnut', data:{ labels:['Material','Machine','Method','Man','Measurement','Environment'], datasets:[{ data:[35,28,20,10,5,2], backgroundColor:['#1F4E8B','#3B82F6','#8B5CF6','#10B981','#F59E0B','#6B7280'] }] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{ legend:{ position:'right', labels:{ font:{size:10} } } } }});
+  }
+  // Trend
+  const c3 = document.getElementById('trendChart');
+  if (c3 && !c3._chart) {
+    c3._chart = new Chart(c3, { type:'line', data:{ labels:['1월','2월','3월','4월','5월'], datasets:[{ label:'부적합률(%)', data:[3.2,2.8,3.5,2.1,2.9], borderColor:'#1F4E8B', backgroundColor:'rgba(31,78,139,0.1)', borderWidth:2, fill:true, tension:0.4 }] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{beginAtZero:true,ticks:{callback:v=>v+'%',font:{size:10}}}, x:{ticks:{font:{size:10}}} } }});
+  }
+  // RPN
+  const c4 = document.getElementById('rpnChart');
+  if (c4 && !c4._chart) {
+    c4._chart = new Chart(c4, { type:'bar', data:{ labels:['1월','2월','3월','4월','5월'], datasets:[{ label:'평균 RPN', data:[210,185,162,134,108], backgroundColor:['#EF4444','#F97316','#F59E0B','#84CC16','#10B981'] }] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{beginAtZero:true,ticks:{font:{size:10}}}, x:{ticks:{font:{size:10}}} } }});
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  initDashboardChart();
+  showRcaTab('5whys');
+});
+</script>
+</body>
+</html>
